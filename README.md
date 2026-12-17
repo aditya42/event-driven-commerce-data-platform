@@ -174,3 +174,26 @@ upgrade, because that deletes the database volume. Both local services set `base
 `public` schema and may start in either order. A production design should
 use separate ownership schemas (and independent migration histories) instead.
 Do not carry local automatic baselining into production without verification.
+
+## Quality engineering
+
+The dedicated `quality-engineering/` suite verifies the live REST API, PostgreSQL
+order/item persistence, Kafka topic/key/payload, duplicate delivery, additive envelope
+evolution, restart recovery, late event ingestion and invalid-message S3 quarantine.
+Run on a disposable Compose stack (the restart case stops the consumer):
+
+```bash
+make up
+pip install -r quality-engineering/requirements.txt
+docker compose --profile jobs build spark-job
+python -m unittest discover -s quality-engineering -v
+make reconcile
+```
+
+Reconciliation compares customer, currency, exact decimal totals and item multisets,
+detects missing/unexpected/duplicate order-created events and checks currency-specific
+totals. Reports are written to `reports/reconciliation.json` and S3. The command exits
+nonzero on discrepancy; run after ingestion catches up. The CI quality job publishes
+the report and Docker logs. Additive schema support is tested on the existing v1 topic;
+breaking changes still require a new contract/topic. Invalid envelopes are quarantined
+under `quarantine/ingestion/` before acknowledgement, not silently dropped.

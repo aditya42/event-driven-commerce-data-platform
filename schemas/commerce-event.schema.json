@@ -13,5 +13,5 @@
     "source": {"type": "string", "minLength": 1},
     "payload": {"type": "object"}
   },
-  "additionalProperties": false
+  "additionalProperties": true
 }

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import boto3
 import psycopg
+from order_quality import reconcile
 
 def main() -> None:
     conninfo = (
@@ -18,21 +19,21 @@ def main() -> None:
     )
     with psycopg.connect(conninfo) as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT order_id FROM orders")
-            source_orders = {row[0] for row in cur.fetchall()}
-            cur.execute("SELECT entity_id FROM ingested_events WHERE event_type='ORDER_CREATED'")
-            ingested_orders = {row[0] for row in cur.fetchall()}
+            cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            cur.execute("SELECT order_id, customer_id, currency, total_amount FROM orders")
+            source = {oid: {"customerId": customer, "currency": currency,
+                            "totalAmount": total, "items": []}
+                      for oid, customer, currency, total in cur.fetchall()}
+            cur.execute("SELECT order_id, product_id, quantity, unit_price FROM order_items")
+            for oid, product, quantity, price in cur.fetchall():
+                source[oid]["items"].append({"productId": product, "quantity": quantity,
+                                             "unitPrice": price})
+            cur.execute("SELECT entity_id, payload::text FROM ingested_events WHERE event_type='ORDER_CREATED'")
+            from decimal import Decimal
+            events = [(oid, json.loads(payload, parse_float=Decimal)) for oid, payload in cur.fetchall()]
 
-    missing = sorted(source_orders - ingested_orders)
-    unexpected = sorted(ingested_orders - source_orders)
-    report = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "source_order_count": len(source_orders),
-        "ingested_order_event_count": len(ingested_orders),
-        "missing_order_events": missing,
-        "unexpected_order_events": unexpected,
-        "consistent": not missing and not unexpected,
-    }
+    report = reconcile(source, events)
+    report["generated_at"] = datetime.now(timezone.utc).isoformat()
 
     output = Path("/app/reports/reconciliation.json")
     output.parent.mkdir(parents=True, exist_ok=True)

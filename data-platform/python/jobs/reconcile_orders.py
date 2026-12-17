@@ -35,7 +35,10 @@ def main() -> None:
     report = reconcile(source, events)
     report["generated_at"] = datetime.now(timezone.utc).isoformat()
 
-    output = Path("/app/reports/reconciliation.json")
+    filename = os.getenv("RECONCILIATION_REPORT", "reconciliation.json")
+    if filename not in {"reconciliation.json", "reconciliation-missing.json"}:
+        raise ValueError("Unsupported reconciliation report filename")
+    output = Path("/app/reports") / filename
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2, sort_keys=True))
 

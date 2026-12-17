@@ -97,12 +97,11 @@ class CommerceQuality(unittest.TestCase):
             event = self.consume_order(key)
             self.assertEqual(query("SELECT 1 FROM ingested_events WHERE entity_id=%s", (key,)), [])
             report = subprocess.run(["docker", "compose", "--profile", "jobs", "run", "--rm",
+                                     "-e", "RECONCILIATION_REPORT=reconciliation-missing.json",
                                      "spark-job", "python", "/app/jobs/reconcile_orders.py"])
             self.assertEqual(report.returncode, 2)
-            with open("reports/reconciliation.json") as file:
+            with open("reports/reconciliation-missing.json") as file:
                 self.assertIn(key, json.load(file)["missing_order_events"])
-            import shutil
-            shutil.copyfile("reports/reconciliation.json", "reports/reconciliation-missing.json")
             late = dict(event, eventId=str(uuid.uuid4()), eventType="ORDER_AUDIT",
                         occurredAt=(datetime.now(timezone.utc) - timedelta(days=2)).isoformat())
             self.publish(key, late)
